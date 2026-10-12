@@ -1280,9 +1280,14 @@ proc genCtorInto(g: var WebGen; destOff: int; c: Cursor) =
     let ty = t
     skip t                                   # the constructed type
     let rt = resolveType(g.prog, ty)
-    if rt.kind != TagLit or rt.typeKind notin {ObjectT, ArrayT, FlexarrayT}:
+    if rt.kind != TagLit or rt.typeKind notin {ObjectT, UnionT, ArrayT, FlexarrayT}:
       err g, "constructor of a non-aggregate type"
     g.outp.openTree Seq
+    if rt.typeKind == UnionT:
+      # A plain C union has no field list to cover it: `default(U)` is an empty
+      # `oconstr`, and a named member only writes its own bytes. Clear the
+      # whole slot first, as for any other zero-initialized storage.
+      zeroSlot(g, destOff, byteSize(g, ty))
     var elemOff = 0
     var isFirst = true
     while t.hasMore:
@@ -1290,7 +1295,7 @@ proc genCtorInto(g: var WebGen; destOff: int; c: Cursor) =
       var off = 0
       var vt: Cursor = default(Cursor)
       var header = false
-      if rt.typeKind != ObjectT:
+      if rt.typeKind notin {ObjectT, UnionT}:
         val = t
         let et = elemTypeOf(g, ty)
         off = destOff + elemOff
@@ -3506,7 +3511,7 @@ proc genCase(g: var WebGen; c: Cursor) =
         o.into:
           let rg = o
           skip o
-          if o.kind != TagLit or o.stmtKind != StmtsS:
+          if o.kind != TagLit or o.stmtKind notin {StmtsS, ScopeS}:
             err g, "case branch without a statement list"
           branches.add (rg, o)
           while o.hasMore: skip o
